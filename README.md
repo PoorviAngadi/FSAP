@@ -28,6 +28,40 @@ Risk results are assessments for human review, never legal findings.
 | Frontend (report portal + staff console) | Next phase |
 | Alembic migrations, transformer model, embedding similarity | Next phase |
 
+## Web interface
+
+Start the server, then open **http://127.0.0.1:8000** (redirects to `/app/`).
+
+- Public: Check a message · Report a scam · Report status · Learn & alerts · Search
+- Staff (log in via "Staff login"): Dashboard · Review queue · Item detail (label, add to case) · Cases (status, notes,
+  evidence upload, SHA-256 verify, download, watch identifiers) · Alerts · Reports (moderation, publish Belagavi alerts)
+  · Sources (add, test, collect now, pause) · Rules (test a message, toggle, add) · Audit
+
+Plain HTML/JS in `backend/app/web/` — no Node or build step.
+
+## Telegram workflow
+
+```text
+1  @BotFather → /newbot → token            → backend\.env  TELEGRAM_BOT_TOKEN=
+2  Create a team test channel, add the bot as ADMIN, post one message
+3  python -m app.tools.telegram_setup bot   → prints chat IDs (-100…)
+4  Staff console → Sources → Add: type telegram_bot, identifier = chat ID
+5  Post a scam-like message in the channel → Sources → "Collect now"
+6  Review queue shows the post with risk + reasons → label → add to case
+7  Alerts to Telegram: TELEGRAM_ALERT_CHAT_ID=<chat ID>, then
+   python -m app.tools.telegram_setup alert-test
+
+Public scam channels (Client API):
+8  my.telegram.org → API development tools → api_id + api_hash → .env
+9  python -m app.tools.telegram_setup client-login     (phone + code, once)
+10 Join the public channel with that research account
+11 python -m app.tools.telegram_setup client-check <channel_username>
+12 Sources → Add: type telegram_client, identifier = channel username
+```
+
+Without Docker/Celery, sources are collected only when you press **Collect now**. With Docker, the beat
+worker polls every source on its interval.
+
 ## Run with Docker (recommended)
 
 ```bash

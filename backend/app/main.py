@@ -3,7 +3,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from pathlib import Path
+
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1 import admin, auth, cases, config, items, public
 from app.db import SessionLocal, init_db
@@ -44,3 +47,12 @@ def health():
 
 for r in (public.router, auth.router, items.router, items.entities_router, config.router, cases.router, admin.router):
     app.include_router(r, prefix="/api/v1")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/app/")
+
+
+# Web interface (public portal + staff console), no build step needed
+app.mount("/app", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
