@@ -49,14 +49,14 @@ def content_hash(normalized: str) -> str:
 def _shingles(text: str) -> list[str]:
     """Unigrams + bigrams: robust to small edits in short ads, distinct for unrelated text."""
     words = re.findall(r"\w+", text)
-    return words + [f"{a} {b}" for a, b in zip(words, words[1:])]
+    return words + [f"{a} {b}" for a, b in zip(words, words[1:], strict=False)]
 
 
 def simhash(text: str) -> int:
     """64-bit SimHash, returned as a signed int so it fits a BIGINT column."""
     vec = [0] * 64
     for sh in _shingles(text):
-        h = int.from_bytes(hashlib.md5(sh.encode()).digest()[:8], "big")
+        h = int.from_bytes(hashlib.md5(sh.encode(), usedforsecurity=False).digest()[:8], "big")
         for i in range(64):
             vec[i] += 1 if (h >> i) & 1 else -1
     value = sum(1 << i for i in range(64) if vec[i] > 0)

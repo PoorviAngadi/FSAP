@@ -98,8 +98,8 @@ def test_rule_crud_versioning_and_test(client, admin_headers):
 
 
 def test_rbac(client, admin_headers):
-    client.post("/api/v1/auth/register", json={"name": "Citizen", "email": "citizen@example.com", "password": "Citizen123"})
-    tok = client.post("/api/v1/auth/login", data={"username": "citizen@example.com", "password": "Citizen123"}).json()
+    client.post("/api/v1/auth/register", json={"name": "Citizen", "email": "citizen@example.com", "password": "Belagavi2026x"})
+    tok = client.post("/api/v1/auth/login", data={"username": "citizen@example.com", "password": "Belagavi2026x"}).json()
     h = {"Authorization": f"Bearer {tok['access_token']}"}
     assert client.get("/api/v1/items", headers=h).status_code == 403
     assert client.get("/api/v1/items").status_code == 401

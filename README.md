@@ -1,6 +1,6 @@
 # Scam Detection, Investigation and Awareness Platform (FSAP)
 
-Backend for the Belagavi scam-awareness project — implements SRS v2.0, Phase 1–3 core.
+Scam detection, investigation and awareness platform for Belagavi — implements SRS v2.0.
 
 Two workflows share one pipeline, database and dashboard:
 
@@ -13,20 +13,17 @@ Risk results are assessments for human review, never legal findings.
 
 | Area | Status |
 | --- | --- |
-| Auth, roles (reporter / investigator / admin / ml_admin / superadmin), audit log | Done |
-| Public verification (`/analyze`) and report submission with screenshots + OCR | Done |
-| Text normalization, de-obfuscation, entity extraction (phone, UPI, URL, domain, email, Telegram handle, company, amounts, % claims) | Done |
-| Configurable rule engine (keyword, phrase list, regex, entity, numeric) with 27 starter rules, versioning, rule test endpoint | Done |
-| Risk score + level + plain-language explanation + safety actions | Done |
-| Near-duplicate similarity (SimHash), repeated-entity reputation, case suggestion | Done |
-| Cases, evidence with SHA-256 + chain of custody, watchlists (post-submission monitoring) | Done |
-| Alerts with grouping/cooldown — in-app, email, Telegram (WhatsApp stub) | Done |
-| Connectors: Telegram Bot API, Telegram client (Telethon), websites (robots.txt) | Done (Tier A) |
-| Connectors: Instagram hashtag, Facebook Page | Built, disabled until Meta approval (Tier B) |
-| Baseline ML (TF-IDF + Logistic Regression) training script | Done — needs real labelled data |
-| Awareness content, Belagavi local alerts, trusted resources, public search | Done (API) |
-| Frontend (report portal + staff console) | Next phase |
-| Alembic migrations, transformer model, embedding similarity | Next phase |
+| Web portal (check, report, status, learn, search) + staff console (dashboard, queue, items, cases, evidence, alerts, reports, sources, rules, users, audit) | Done |
+| **Bots:** Telegram private check + Report button + `/status`; Telegram group guard (warns on scam posts, `/check`, `/guard on/off`) | Done — see [docs/BOTS.md](docs/BOTS.md) |
+| **Bots:** WhatsApp and Instagram DM (same logic, signed webhooks) | Code ready — switch on after Meta approval |
+| Detection: normalization, de-obfuscation, entities, 27 configurable rules, SimHash similarity, entity reputation, risk score + reasons | Done |
+| Cases, evidence (SHA-256 + chain of custody), watchlists, alerts (in-app, email, Telegram) | Done |
+| Connectors: Telegram (push via bot), Telethon public channels, websites (robots.txt); Instagram/Facebook Tier B | Done |
+| **Security:** TOTP 2FA (enforceable for staff), account lockout, password policy, token revocation on password change, rate limits, security headers/CSP, unsafe-production-config refusal, audit log | Done |
+| **Reliability:** request IDs, JSON logs, `/health/ready`, Prometheus `/metrics`, Alembic migrations, retries in workers | Done |
+| **Deployment:** production Docker stack, Caddy auto-HTTPS, daily DB backups, GitHub Actions CI | Done — see [docs/DEPLOY.md](docs/DEPLOY.md) |
+| Baseline ML training script | Done — needs real labelled data |
+| Trend charts, PDF case export, Kannada/Hindi, entity graph | Drop 2 |
 
 ## Web interface
 
@@ -39,15 +36,23 @@ Start the server, then open **http://127.0.0.1:8000** (redirects to `/app/`).
 
 Plain HTML/JS in `backend/app/web/` — no Node or build step.
 
-## Telegram workflow
+## Telegram bot (quick start)
+
+```powershell
+# backend\.env : TELEGRAM_BOT_TOKEN=...   then, in a second terminal:
+python -m app.bots.run telegram
+```
+
+Message your bot on Telegram, or add it to a group as admin. Full guide: [docs/BOTS.md](docs/BOTS.md).
+
+## Telegram workflow (sources)
 
 ```text
 1  @BotFather → /newbot → token            → backend\.env  TELEGRAM_BOT_TOKEN=
-2  Create a team test channel, add the bot as ADMIN, post one message
-3  python -m app.tools.telegram_setup bot   → prints chat IDs (-100…)
-4  Staff console → Sources → Add: type telegram_bot, identifier = chat ID
-5  Post a scam-like message in the channel → Sources → "Collect now"
-6  Review queue shows the post with risk + reasons → label → add to case
+2  python -m app.bots.run telegram           (keep running)
+3  Add the bot as ADMIN to your test channel/group → a Source is created automatically
+4  Post a scam-like message → it appears in the Review queue within seconds
+5  Open it → label → add to case
 7  Alerts to Telegram: TELEGRAM_ALERT_CHAT_ID=<chat ID>, then
    python -m app.tools.telegram_setup alert-test
 
@@ -59,8 +64,8 @@ Public scam channels (Client API):
 12 Sources → Add: type telegram_client, identifier = channel username
 ```
 
-Without Docker/Celery, sources are collected only when you press **Collect now**. With Docker, the beat
-worker polls every source on its interval.
+Telegram groups/channels arrive in real time through the bot. Website and Telethon sources are polled by the
+Celery beat worker (Docker), or collected when you press **Collect now**.
 
 ## Run with Docker (recommended)
 
@@ -92,29 +97,6 @@ cd backend
 pytest -q                                                  # SQLite
 TEST_DATABASE_URL=postgresql+psycopg://fsap:fsap@localhost:5432/fsap pytest -q   # PostgreSQL + pgvector
 ```
-
-## Connect your first Telegram source
-
-1. In Telegram, open **@BotFather** → `/newbot` → copy the token into `TELEGRAM_BOT_TOKEN`.
-2. Create a team-owned test channel. Add the bot as **admin**.
-   For groups: add as admin, or `/setprivacy` → Disable, then remove and re-add the bot.
-3. Post a message in the channel, then find the chat id: `https://api.telegram.org/bot<TOKEN>/getUpdates` → `chat.id` (looks like `-100…`).
-4. `POST /api/v1/sources`:
-
-```json
-{
-  "name": "Team test channel",
-  "type": "telegram_bot",
-  "identifier": "-1001234567890",
-  "poll_interval_sec": 60,
-  "authorization_note": "Team-owned channel; bot added as admin on 26 Oct 2026"
-}
-```
-
-5. Run `POST /api/v1/sources/{id}/collect`, or let the Celery beat worker poll every minute.
-6. Open `GET /api/v1/items?review_status=pending` to see flagged posts.
-
-Telegram alerts: set `TELEGRAM_ALERT_CHAT_ID` to the chat that should receive alerts.
 
 ## Try the pipeline
 

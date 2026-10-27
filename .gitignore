@@ -11,3 +11,6 @@ data/
 backend/ml/artifacts/
 node_modules/
 dist/
+.env.prod
+backups/
+*.session-journal

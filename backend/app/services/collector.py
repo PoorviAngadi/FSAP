@@ -50,6 +50,8 @@ def due_sources(db: Session) -> list[Source]:
     now = utcnow()
     out = []
     for s in db.scalars(select(Source).where(Source.status == "active")).all():
+        if (s.config or {}).get("push") or s.type == "telegram_bot":
+            continue  # real-time sources: nothing to poll
         last = s.last_fetch_at
         if last is not None and last.tzinfo is None:
             last = last.replace(tzinfo=now.tzinfo)

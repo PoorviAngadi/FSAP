@@ -12,6 +12,7 @@ celery.conf.update(
     beat_schedule={
         "poll-sources": {"task": "app.workers.tasks.poll_sources", "schedule": 60.0},
         "expire-watchlists": {"task": "app.workers.tasks.expire_watchlists", "schedule": 3600.0},
+        "purge-bot-checks": {"task": "app.workers.tasks.purge_bot_checks", "schedule": 3600.0},
     },
 )
 app = celery  # `celery -A app.workers.celery_app` finds this

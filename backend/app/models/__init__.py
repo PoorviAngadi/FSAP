@@ -4,6 +4,7 @@ from app.models.core import (  # noqa: F401
     AppSetting,
     AuditLog,
     AwarenessContent,
+    BotCheck,
     Case,
     CaseItem,
     CustodyLog,

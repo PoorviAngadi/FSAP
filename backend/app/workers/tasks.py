@@ -59,3 +59,11 @@ def expire_watchlists() -> None:
         db.execute(update(Watchlist).where(Watchlist.active.is_(True), Watchlist.ends_at < utcnow())
                    .values(active=False))
         db.commit()
+
+
+@celery.task
+def purge_bot_checks() -> int:
+    from app.bots.core import purge_expired_checks
+
+    with SessionLocal() as db:
+        return purge_expired_checks(db)

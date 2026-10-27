@@ -110,7 +110,8 @@ _RETURN = re.compile(
     r"(?:(?:per|a|every|in)\s*|/\s*)?(day|daily|week|weekly|month|monthly|year|yearly|annum|annually)",
     re.IGNORECASE,
 )
-_DOUBLE = re.compile(r"(double|triple|2x|3x)\s+(?:your\s+)?(?:money|investment|amount)?\s*in\s+(\d{1,3})\s*(day|days|week|weeks|month|months)", re.I)
+_DOUBLE = re.compile(
+    r"(double|triple|2x|3x)\s+(?:your\s+)?(?:money|investment|amount)?\s*in\s+(\d{1,3})\s*(day|days|week|weeks|month|months)", re.I)
 _TO_MONTH = {"day": 30, "daily": 30, "week": 4.33, "weekly": 4.33, "month": 1, "monthly": 1,
              "year": 1 / 12, "yearly": 1 / 12, "annum": 1 / 12, "annually": 1 / 12}
 

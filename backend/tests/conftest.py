@@ -40,3 +40,11 @@ def db():
 
     with SessionLocal() as s:
         yield s
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app.core import ratelimit
+
+    ratelimit.memory.reset()
+    yield

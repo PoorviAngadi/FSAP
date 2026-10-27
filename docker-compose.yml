@@ -52,7 +52,13 @@ services:
 
   beat:
     <<: *backend
-    command: celery -A app.workers.celery_app beat --loglevel=info
+    command: celery -A app.workers.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+
+  # Telegram bot in polling mode (no public URL needed):  docker compose --profile bot up
+  bot:
+    <<: *backend
+    command: python -m app.bots.run telegram
+    profiles: ["bot"]
 
 volumes:
   pgdata:

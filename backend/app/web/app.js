@@ -50,7 +50,11 @@ async function api(path, { method = "GET", json, form, raw } = {}) {
   if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
   if (form) body = form;
   const res = await fetch(API + path, { method, headers, body });
-  if (res.status === 401 && session) { logout(); throw new Error("Session expired. Please log in again."); }
+  if (res.status === 401 && session) { logout(); location.hash = "#/staff/login"; throw new Error("Session expired. Please log in again."); }
+  if (res.status === 403 && session && location.hash !== "#/staff/security") {
+    const d = await res.clone().json().catch(() => ({}));
+    if (d.detail === "mfa_setup_required") { location.hash = "#/staff/security"; throw new Error("Set up two-factor authentication to continue."); }
+  }
   if (raw) { if (!res.ok) throw new Error(`Request failed (${res.status})`); return res; }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
@@ -74,14 +78,17 @@ function renderNav() {
   const nav = document.getElementById("nav");
   const here = location.hash || "#/";
   const link = ([href, label]) => h("a", { href, class: here === href || (href !== "#/" && href !== "#/staff" && here.startsWith(href)) ? "on" : "" }, label);
-  const items = PUBLIC_NAV.map(link);
-  items.push(h("span", { class: "sep" }));
-  if (isStaff()) {
+  const inStaff = here.startsWith("#/staff") && here !== "#/staff/login";
+  const items = [];
+  if (isStaff() && inStaff) {
     items.push(...STAFF_NAV.map(link));
-    if (isAdmin()) items.push(link(["#/staff/audit", "Audit"]));
-    items.push(h("a", { href: "#/", onclick: () => logout() }, `Log out (${session.user.name})`));
+    if (isAdmin()) items.push(link(["#/staff/users", "Users"]), link(["#/staff/audit", "Audit"]));
+    items.push(link(["#/staff/security", "My security"]));
+    items.push(h("span", { class: "sep" }), h("a", { href: "#/" }, "Public site"),
+      h("a", { href: "#/", onclick: () => logout() }, "Log out"));
   } else {
-    items.push(link(["#/staff/login", "Staff login"]));
+    items.push(...PUBLIC_NAV.map(link), h("span", { class: "sep" }));
+    items.push(isStaff() ? link(["#/staff", "Staff console"]) : link(["#/staff/login", "Staff login"]));
   }
   nav.replaceChildren(...items);
 }
@@ -94,6 +101,7 @@ const routes = [
   [/^#\/staff\/case\/(\d+)$/, staff(pageCase)], [/^#\/staff\/alerts$/, staff(pageAlerts)],
   [/^#\/staff\/reports$/, staff(pageReports)], [/^#\/staff\/sources$/, staff(pageSources)],
   [/^#\/staff\/rules$/, staff(pageRules)], [/^#\/staff\/audit$/, staff(pageAudit)],
+  [/^#\/staff\/users$/, staff(pageUsers)], [/^#\/staff\/security$/, staff(pageSecurity)],
 ];
 function staff(fn) {
   return (...args) => (isStaff() ? fn(...args) : (location.hash = "#/staff/login"));
@@ -247,6 +255,8 @@ function pageSearch() {
 function pageLogin() {
   const email = h("input", { id: "email", type: "email", autocomplete: "username", required: true });
   const pw = h("input", { id: "pw", type: "password", autocomplete: "current-password", required: true });
+  const otp = h("input", { id: "otp", inputmode: "numeric", autocomplete: "one-time-code", pattern: "[0-9 ]{6,7}", placeholder: "123456" });
+  const otpWrap = h("div", { hidden: true }, h("label", { for: "otp" }, "6-digit code from your authenticator app"), otp);
   const out = h("div");
   const btn = h("button", { type: "submit" }, "Log in");
   mount(h("h1", {}, "Staff login"), h("p", { class: "lead" }, "For investigators and administrators."),
@@ -255,20 +265,106 @@ function pageLogin() {
         ev.preventDefault();
         out.replaceChildren();
         const fd = new URLSearchParams({ username: email.value.trim(), password: pw.value });
+        if (otp.value.trim()) fd.set("otp", otp.value.trim());
         try {
           const r = await busy(btn, async () => {
             const res = await fetch(`${API}/auth/login`, { method: "POST", body: fd });
             const data = await res.json();
+            if (res.status === 401 && data.detail === "otp_required") {
+              otpWrap.hidden = false; otp.focus();
+              throw new Error("Enter the code from your authenticator app.");
+            }
             if (!res.ok) throw new Error(data.detail || "Login failed");
             return data;
           });
           if (r.user.role === "reporter") throw new Error("This account has no staff access.");
           session = { token: r.access_token, user: r.user };
           store.set("fsap_session", JSON.stringify(session));
-          location.hash = "#/staff";
+          location.hash = r.mfa_setup_required ? "#/staff/security" : "#/staff";
         } catch (e) { out.append(errBox(e)); }
       },
-    }, h("label", { for: "email" }, "Email"), email, h("label", { for: "pw" }, "Password"), pw, out, h("div", { style: "margin-top:.8rem" }, btn))));
+    }, h("label", { for: "email" }, "Email"), email, h("label", { for: "pw" }, "Password"), pw, otpWrap, out,
+      h("div", { style: "margin-top:.8rem" }, btn))));
+}
+
+async function pageSecurity() {
+  loading();
+  const me = await api("/auth/me");
+  const out = h("div");
+  const mfaCard = h("div", { class: "card", style: "max-width:640px" });
+  function renderMfa() {
+    if (me.mfa_enabled) {
+      mfaCard.replaceChildren(h("h3", {}, "Two-factor authentication"), okBox("On. You'll be asked for a code at every login."),
+        h("p", { class: "small muted" }, "Lost your phone? Ask an administrator to reset 2FA for your account."));
+      return;
+    }
+    const start = h("button", { onclick: async (ev) => {
+      try {
+        const s = await busy(ev.target, () => api("/auth/mfa/setup", { method: "POST" }));
+        const code = h("input", { inputmode: "numeric", placeholder: "123456", "aria-label": "Code", style: "max-width:160px" });
+        mfaCard.replaceChildren(h("h3", {}, "Set up two-factor authentication"),
+          h("ol", { class: "clean" },
+            h("li", {}, "Install Google Authenticator, Microsoft Authenticator or Authy on your phone."),
+            h("li", {}, "Add an account → \"Enter a setup key\". Account: ", h("b", {}, me.email), ", key:"),
+            h("li", {}, "Type the 6-digit code the app shows:")),
+          h("pre", { class: "text", style: "font-size:1.1rem;letter-spacing:.08em" }, s.secret.match(/.{1,4}/g).join(" ")),
+          h("div", { class: "row" }, code, h("button", { onclick: async (e2) => {
+            try { await busy(e2.target, () => api("/auth/mfa/enable", { method: "POST", json: { code: code.value } })); me.mfa_enabled = true; renderMfa(); }
+            catch (e) { out.replaceChildren(errBox(e)); } } }, "Turn on")), out,
+          h("p", { class: "small muted" }, "Setup link for apps that accept one: ", h("code", { style: "word-break:break-all" }, s.otpauth_uri)));
+      } catch (e) { out.replaceChildren(errBox(e)); }
+    } }, "Set up 2FA");
+    mfaCard.replaceChildren(h("h3", {}, "Two-factor authentication"),
+      h("div", { class: "note" }, "Off. Staff accounts can see personal data in reports and evidence — please turn this on."),
+      h("div", { style: "margin-top:.7rem" }, start), out);
+  }
+  renderMfa();
+  const cur = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Current password" });
+  const nw = h("input", { type: "password", autocomplete: "new-password", "aria-label": "New password" });
+  const pwOut = h("div");
+  mount(h("h1", {}, "My security"), h("p", { class: "lead" }, `${me.name} · ${me.email} · ${me.role}`), mfaCard,
+    h("div", { class: "card", style: "max-width:640px" }, h("h3", {}, "Change password"),
+      h("label", {}, "Current password"), cur, h("label", {}, "New password (10+ characters, letters and numbers)"), nw,
+      h("div", { style: "margin-top:.7rem" }, h("button", { onclick: async (ev) => {
+        try {
+          const r = await busy(ev.target, () => api("/auth/change-password", { method: "POST", json: { current_password: cur.value, new_password: nw.value } }));
+          session.token = r.access_token; store.set("fsap_session", JSON.stringify(session));
+          cur.value = nw.value = ""; pwOut.replaceChildren(okBox("Password changed. Other sessions were signed out."));
+        } catch (e) { pwOut.replaceChildren(errBox(e)); } } }, "Change password")), pwOut));
+}
+
+async function pageUsers() {
+  if (!isAdmin()) return mount(errBox(new Error("Admins only.")));
+  loading();
+  const users = await api("/auth/users");
+  const out = h("div");
+  const roles = ["investigator", "ml_admin", "admin", "superadmin", "reporter"];
+  const patch = async (id, body) => { try { await api(`/auth/users/${id}`, { method: "PATCH", json: body }); route(); } catch (e) { out.replaceChildren(errBox(e)); } };
+  const form = h("form", { onsubmit: async (ev) => {
+    ev.preventDefault();
+    const body = Object.fromEntries(new FormData(form).entries());
+    try { await api("/auth/users", { method: "POST", json: body }); route(); } catch (e) { out.replaceChildren(errBox(e)); }
+  } },
+    h("div", { class: "grid g2" }, h("div", {}, h("label", {}, "Name"), h("input", { name: "name", required: true })),
+      h("div", {}, h("label", {}, "Email"), h("input", { name: "email", type: "email", required: true }))),
+    h("div", { class: "grid g2" }, h("div", {}, h("label", {}, "Temporary password"), h("input", { name: "password", type: "text", required: true, minlength: 10 })),
+      h("div", {}, h("label", {}, "Role"), h("select", { name: "role" }, roles.map((r) => h("option", { value: r }, r))))),
+    h("div", { style: "margin-top:.7rem" }, h("button", { type: "submit" }, "Create user")));
+  mount(h("h1", {}, "Users"), h("p", { class: "lead" }, "Staff accounts and roles. Every change is recorded in the audit log."), out,
+    h("div", { class: "card scroll" }, h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, ["User", "Role", "2FA", "Status", "Last login", ""].map((x) => h("th", {}, x)))),
+      h("tbody", {}, users.map((u) => {
+        const roleSel = h("select", { "aria-label": `Role for ${u.email}`, disabled: u.id === session.user.id, onchange: () => patch(u.id, { role: roleSel.value }) },
+          roles.map((r) => h("option", { value: r, selected: r === u.role }, r)));
+        return h("tr", {}, h("td", {}, h("b", {}, u.name), h("div", { class: "small muted" }, u.email)), h("td", {}, roleSel),
+          h("td", {}, u.mfa_enabled ? h("span", { class: "badge Low" }, "On") : h("span", { class: "badge Medium" }, "Off")),
+          h("td", {}, !u.active ? h("span", { class: "badge Critical" }, "Disabled") : u.locked ? h("span", { class: "badge High" }, "Locked") : "Active"),
+          h("td", { class: "small" }, fmtDate(u.last_login_at)),
+          h("td", {}, u.id === session.user.id ? h("span", { class: "small muted" }, "you") : h("div", { class: "row" },
+            u.locked ? h("button", { class: "small ghost", onclick: () => patch(u.id, { unlock: true }) }, "Unlock") : null,
+            u.mfa_enabled ? h("button", { class: "small ghost", onclick: () => patch(u.id, { reset_mfa: true }) }, "Reset 2FA") : null,
+            h("button", { class: "small ghost", onclick: () => patch(u.id, { active: !u.active }) }, u.active ? "Disable" : "Enable"))));
+      })))),
+    h("div", { class: "card", style: "max-width:720px" }, h("h3", {}, "Add a staff member"), form));
 }
 
 function barList(obj, order) {

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api import serialize as ser
 from app.api.schemas import AnalyzeIn
+from app.core import ratelimit
 from app.core.config import get_settings
 from app.core.security import optional_user
 from app.db import get_db
@@ -18,7 +19,7 @@ router = APIRouter(tags=["public"])
 ALLOWED_UPLOADS = {"image/png", "image/jpeg", "image/jpg", "image/webp", "application/pdf"}
 
 
-@router.post("/analyze")
+@router.post("/analyze", dependencies=[Depends(ratelimit.limit("analyze", 30, 60))])
 def analyze(body: AnalyzeIn, db: Session = Depends(get_db)):
     """Quick verification: analyse text without storing it (FR-VER-01..08, FR-RISK-*)."""
     return ser.analysis(pipeline.analyze_text(db, body.text))
@@ -30,7 +31,7 @@ def _split(value: str | None) -> list[str]:
     return [v.strip() for v in value.replace("\n", ",").split(",") if v.strip()]
 
 
-@router.post("/reports", status_code=201)
+@router.post("/reports", status_code=201, dependencies=[Depends(ratelimit.limit("report", 10, 3600))])
 async def submit_report(
     message: str = Form(""),
     description: str = Form(""),
@@ -75,22 +76,18 @@ async def submit_report(
     db.flush()
     item = create_report_item(db, report, message, url_list, phone_list, uploads)
 
-    if s.process_inline:
-        result = pipeline.process_item(db, item)
-        db.commit()
-        body = ser.analysis(result)
-    else:
-        db.commit()
-        from app.workers.tasks import process_item
-
-        process_item.delay(item.id)
-        body = {"status": "queued"}
+    # Analysis runs in the request so the citizen sees the result at once (typically < 1 s, a few s with OCR);
+    # alert delivery goes to the worker when PROCESS_INLINE=false.
+    result = pipeline.process_item(db, item)
+    db.commit()
+    pipeline.schedule_alerts(result.alert_ids)
+    body = ser.analysis(result)
     dup = item.duplicate_of_id is not None
     return {"reference_code": report.reference_code, "status": report.status, "duplicate_of_earlier_report": dup,
             "result": body}
 
 
-@router.get("/reports/{reference_code}")
+@router.get("/reports/{reference_code}", dependencies=[Depends(ratelimit.limit("status", 30, 60))])
 def report_status(reference_code: str, db: Session = Depends(get_db)):
     r = db.scalar(select(Report).where(Report.reference_code == reference_code.upper()))
     if not r:
@@ -124,7 +121,7 @@ def resources(db: Session = Depends(get_db)):
             for r in db.scalars(select(TrustedResource)).all()]
 
 
-@router.get("/search")
+@router.get("/search", dependencies=[Depends(ratelimit.limit("search", 30, 60))])
 def public_search(q: str, db: Session = Depends(get_db)):
     """Search by identifier/keyword. Returns counts and awareness, never other people's report text (FR-SEARCH-*)."""
     q = q.strip()

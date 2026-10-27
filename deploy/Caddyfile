@@ -1,0 +1,20 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Prometheus metrics stay internal
+	@metrics path /metrics
+	respond @metrics 404
+
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-For {remote_host}
+	}
+
+	request_body {
+		max_size 60MB
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

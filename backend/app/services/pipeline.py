@@ -246,6 +246,9 @@ def process_item(db: Session, item: Item) -> AnalysisResult:
     if item.risk_score >= thresholds["review"] and item.review_status == "none":
         item.review_status = "pending"
 
+    from app.core.observability import ITEMS_ANALYSED
+
+    ITEMS_ANALYSED.labels(item.origin, item.risk_level).inc()
     watched = _watchlist_cases(db, item, result.entities)
     db.flush()
     new_alerts = alert_svc.for_item(db, item, watched)

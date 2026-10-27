@@ -25,7 +25,7 @@ class Classifier:
         probs = self.pipeline.predict_proba([text])[0]
         classes = list(self.pipeline.classes_)
         best = classes[int(probs.argmax())]
-        scam_prob = float(sum(p for c, p in zip(classes, probs) if c != LEGIT))
+        scam_prob = float(sum(p for c, p in zip(classes, probs, strict=True) if c != LEGIT))
         return best, scam_prob, self.version
 
 

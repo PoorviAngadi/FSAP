@@ -30,6 +30,9 @@ def _create(db: Session, rule: AlertRule, severity: str, message: str, group_key
             return None  # grouped into the earlier alert (FR-NOT-06)
     alert = Alert(alert_rule_id=rule.id, severity=severity, message=message, group_key=group_key, **links)
     db.add(alert)
+    from app.core.observability import ALERTS_RAISED
+
+    ALERTS_RAISED.labels(severity).inc()
     db.flush()
     return alert
 
