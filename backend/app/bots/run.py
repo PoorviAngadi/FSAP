@@ -16,6 +16,7 @@ from app.services.seed import seed
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs full URLs, which contain the bot token
     args = sys.argv[1:]
     if not args:
         sys.exit(__doc__)

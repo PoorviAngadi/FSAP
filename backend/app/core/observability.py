@@ -43,6 +43,7 @@ def setup_logging() -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # request URLs contain bot tokens
 
 
 def _route(request: Request) -> str:
