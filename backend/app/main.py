@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 
-from app.api.v1 import admin, auth, bots, cases, config, items, public
+from app.api.v1 import admin, auth, bots, cases, config, items, ml, public
 from app.core.config import check_production, get_settings
 from app.core.observability import RequestMiddleware, setup_logging
 from app.db import SessionLocal, engine, init_db
@@ -93,7 +93,7 @@ def metrics(request: Request):
 
 
 for r in (public.router, auth.router, items.router, items.entities_router, config.router, cases.router,
-          admin.router, bots.router):
+          admin.router, bots.router, ml.router):
     app.include_router(r, prefix="/api/v1")
 
 
@@ -102,5 +102,12 @@ def root():
     return RedirectResponse("/app/")
 
 
-# Web interface (public portal + staff console), no build step needed
-app.mount("/app", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
+# Web interface. /app = the React console (built into app/web_dist, see frontend/README.md);
+# /classic = the original no-build HTML interface, kept as a fallback.
+_WEB = Path(__file__).parent
+_REACT = _WEB / "web_dist"
+if (_REACT / "index.html").exists():
+    app.mount("/app", StaticFiles(directory=_REACT, html=True), name="web")
+    app.mount("/classic", StaticFiles(directory=_WEB / "web", html=True), name="classic")
+else:
+    app.mount("/app", StaticFiles(directory=_WEB / "web", html=True), name="web")

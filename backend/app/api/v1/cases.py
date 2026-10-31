@@ -4,6 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -162,6 +163,15 @@ async def add_evidence(case_id: int, file: UploadFile | None = File(None), note:
     return ser.evidence(ev)
 
 
+@router.get("/evidence")
+def list_evidence(case_id: int | None = None, limit: int = 200, db: Session = Depends(get_db), _=Depends(inv)):
+    """Evidence vault: every preserved item, newest first."""
+    q = select(Evidence, Case.code, Case.title).join(Case, Case.id == Evidence.case_id).order_by(Evidence.id.desc())
+    if case_id:
+        q = q.where(Evidence.case_id == case_id)
+    return [ser.evidence(e) | {"case_code": code, "case_title": title} for e, code, title in db.execute(q.limit(min(limit, 1000)))]
+
+
 @router.get("/evidence/{evidence_id}/verify")
 def verify_evidence(evidence_id: int, db: Session = Depends(get_db), user=Depends(inv)):
     """Recompute the SHA-256 and compare with the hash recorded at capture (FR-EVD-02)."""
@@ -240,6 +250,22 @@ def watch_case_entities(case_id: int, days: int = 30, db: Session = Depends(get_
     audit(db, user, "watch_case_entities", "case", c.id, after={"added": added, "days": days})
     db.commit()
     return {"added": added, "ends_at": ends}
+
+
+class WatchPatch(BaseModel):
+    active: bool
+
+
+@router.patch("/watchlists/{watch_id}")
+def patch_watch(watch_id: int, body: WatchPatch, db: Session = Depends(get_db), user=Depends(inv)):
+    w = db.get(Watchlist, watch_id)
+    if not w:
+        raise HTTPException(404, "Watchlist entry not found")
+    before = {"active": w.active}
+    w.active = body.active
+    audit(db, user, "update_watch", "watchlist", w.id, before=before, after={"active": w.active})
+    db.commit()
+    return {"id": w.id, "active": w.active}
 
 
 @router.get("/watchlists")

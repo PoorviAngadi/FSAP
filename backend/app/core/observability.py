@@ -22,7 +22,8 @@ ITEMS_ANALYSED = Counter("fsap_items_analysed_total", "Items analysed by the pip
 ALERTS_RAISED = Counter("fsap_alerts_total", "Alerts raised", ["severity"])
 
 # Pages under /app are our own; Swagger at /docs loads assets from a CDN, so it gets no CSP.
-APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+           "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; "
            "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
@@ -72,7 +73,7 @@ class RequestMiddleware(BaseHTTPMiddleware):
         h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.url.path.startswith("/app") or request.url.path.startswith("/api"):
             h["X-Frame-Options"] = "DENY"
-        if request.url.path.startswith("/app"):
+        if request.url.path.startswith(("/app", "/classic")):
             h["Content-Security-Policy"] = APP_CSP
         if get_settings().production:
             h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

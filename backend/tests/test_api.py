@@ -117,3 +117,45 @@ def test_public_search_masks(client):
     r = client.get("/api/v1/search", params={"q": "9876543210"}).json()
     assert r["matches"], r
     assert all("98765" not in m["value"] for m in r["matches"])
+
+
+def test_evidence_list_watch_toggle_and_trends(client, admin_headers):
+    r = client.post("/api/v1/reports", data={"message": SCAM + " vault test", "consent": "true"}).json()
+    items = client.get("/api/v1/items?q=vault test", headers=admin_headers).json()
+    c = client.post("/api/v1/cases", json={"title": "Vault case", "item_ids": [items[0]["id"]]}, headers=admin_headers).json()
+    ev = client.get(f"/api/v1/evidence?case_id={c['id']}", headers=admin_headers).json()
+    assert ev and ev[0]["case_code"] == c["code"]
+    w = client.post("/api/v1/watchlists", json={"type": "keyword", "value": "vipgroup", "case_id": c["id"]},
+                    headers=admin_headers).json()
+    assert client.patch(f"/api/v1/watchlists/{w['id']}", json={"active": False}, headers=admin_headers).json()["active"] is False
+    s = client.get("/api/v1/stats", headers=admin_headers).json()
+    assert len(s["daily"]) == 30 and sum(d["High"] + d["Critical"] for d in s["daily"]) >= 1
+    assert r["reference_code"]
+
+
+def test_ml_train_from_labels(client, admin_headers, monkeypatch):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "rate_limit_enabled", False)
+    st = client.get("/api/v1/ml/status", headers=admin_headers).json()
+    assert st["requirements"]["min_total"] == 20
+    assert client.post("/api/v1/ml/train", json={}, headers=admin_headers).status_code == 422  # not enough labels yet
+    scams = ["Earn guaranteed {n}% daily returns, risk free, join VIP group now",
+             "Part time job earn {n}00 per day liking videos, registration fee 499"]
+    legit = ["College notice {n}: library closed Saturday for stock verification",
+             "Team meeting moved to {n} pm in conference room B"]
+    for n in range(1, 8):
+        for t in scams + legit:
+            client.post("/api/v1/reports", data={"message": t.format(n=n), "consent": "true"})
+    for it in client.get("/api/v1/items?limit=200", headers=admin_headers).json():
+        label = "not_scam" if it["risk_level"] == "Low" else "scam"
+        client.post(f"/api/v1/items/{it['id']}/label", json={"label": label}, headers=admin_headers)
+    meta = client.post("/api/v1/ml/train", json={"version": "test-1"}, headers=admin_headers)
+    assert meta.status_code == 200, meta.text
+    assert meta.json()["metrics"]["confusion_matrix"]["labels"]
+    res = client.post("/api/v1/analyze", json={"text": "Earn guaranteed 9% daily returns, risk free"}).json()
+    assert res["ml"] and res["ml"]["model_version"] == "test-1"
+    from app.ml.classifier import ARTIFACTS, get_classifier
+    import shutil
+    shutil.rmtree(ARTIFACTS, ignore_errors=True)
+    get_classifier.cache_clear()

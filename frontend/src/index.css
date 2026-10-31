@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-[#F8FAFC] text-slate-800 antialiased; }
+
+.field { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500; }
+.label { @apply block text-xs font-semibold text-slate-600 mb-1.5; }
+.tbl { @apply w-full text-sm; }
+.tbl th { @apply text-left text-[11px] font-bold uppercase tracking-wide text-slate-500 px-4 py-3 border-b border-slate-200 bg-slate-50/70; }
+.tbl td { @apply px-4 py-3 border-b border-slate-100 align-top; }
+.tbl tr.row-link { @apply cursor-pointer hover:bg-indigo-50/40; }

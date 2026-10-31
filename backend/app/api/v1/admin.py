@@ -22,6 +22,9 @@ from app.models import (
     Rule,
     Source,
 )
+from datetime import timedelta
+
+from app.models.core import utcnow
 from app.services.audit import audit
 
 router = APIRouter(tags=["admin"])
@@ -141,7 +144,24 @@ def stats(db: Session = Depends(get_db), _=Depends(inv)):
         .where(Entity.type.in_(["phone", "upi", "domain", "company", "handle"]))
         .group_by(Entity.id, Entity.type, Entity.value).having(func.count(ItemEntity.item_id) > 1)
         .order_by(func.count(ItemEntity.item_id).desc()).limit(10)).all()]
+    since = utcnow() - timedelta(days=29)
+    daily: dict[str, dict] = {}
+    for i in range(30):
+        d = (since + timedelta(days=i)).date().isoformat()
+        daily[d] = {"date": d, "Low": 0, "Medium": 0, "High": 0, "Critical": 0}
+    for collected, level in db.execute(select(Item.collected_at, Item.risk_level).where(Item.collected_at >= since)).all():
+        key = collected.date().isoformat()
+        if key in daily:
+            daily[key][level] = daily[key].get(level, 0) + 1
+    by_origin = dict(db.execute(select(Item.origin, func.count()).group_by(Item.origin)).all())
+    by_platform = dict(db.execute(select(Item.platform, func.count()).where(Item.platform.is_not(None))
+                                  .group_by(Item.platform)).all())
+    report_status = dict(db.execute(select(Report.status, func.count()).group_by(Report.status)).all())
     return {
+        "daily": list(daily.values()),
+        "by_origin": by_origin,
+        "by_platform": by_platform,
+        "report_status": report_status,
         "items_total": count(select(Item.id)),
         "reports_total": count(select(Report.id)),
         "review_queue": count(select(Item.id).where(Item.review_status == "pending")),

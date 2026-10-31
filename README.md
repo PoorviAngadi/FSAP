@@ -29,12 +29,19 @@ Risk results are assessments for human review, never legal findings.
 
 Start the server, then open **http://127.0.0.1:8000** (redirects to `/app/`).
 
-- Public: Check a message · Report a scam · Report status · Learn & alerts · Search
-- Staff (log in via "Staff login"): Dashboard · Review queue · Item detail (label, add to case) · Cases (status, notes,
-  evidence upload, SHA-256 verify, download, watch identifiers) · Alerts · Reports (moderation, publish Belagavi alerts)
-  · Sources (add, test, collect now, pause) · Rules (test a message, toggle, add) · Audit
+`/app/` is the React console (design adapted from the "Belagavi ScamShield" prototype, all screens wired to this API):
 
-Plain HTML/JS in `backend/app/web/` — no Node or build step.
+- Citizens: Verify a message · Report a scam · Track a report · Scam awareness · Belagavi alerts · Trusted resources · Search
+- Staff (sign in): Dashboard (30-day trend, risk mix, categories, top indicators, repeated identifiers) · Review queue ·
+  Item detail · Investigations + case detail (items, evidence, timeline, identifiers, notes) · Evidence vault (SHA-256
+  verify, download) · Alerts · Citizen reports · Monitored sources · Watchlist · Detection rules (test, toggle, add) ·
+  ML model (train from labels, held-out metrics, confusion matrix) · Users · Audit log · Security (2FA, password)
+
+The built files live in `backend/app/web_dist/` and are committed, so **Node is not needed to run the app**.
+The older plain-HTML UI is still at `/classic/`.
+
+To change the UI: `cd frontend && npm install && npm run dev` (http://localhost:5173/app/, proxies `/api` to
+port 8000), then `npm run build` to refresh `backend/app/web_dist/`. See `frontend/README.md`.
 
 ## Telegram bot (quick start)
 
@@ -105,7 +112,10 @@ curl -X POST localhost:8000/api/v1/analyze -H 'Content-Type: application/json' \
   -d '{"text":"Earn guaranteed 5% daily returns. Risk free. Join VIP group t.me/xyzprofit"}'
 ```
 
-## Train the baseline model
+## Train the model
+
+Easiest: label items in the review queue (Scam / Not scam), then open **ML model** in the console and press
+**Train from labels** (needs 20+ labels, 5+ per class). Or from a CSV:
 
 ```bash
 cd backend
@@ -136,6 +146,9 @@ backend/app
   services/      normalize, entities, rules_engine, risk, pipeline, intake, collector, alerts, notify,
                  storage, ocr, audit, seed
   workers/       Celery app + tasks (poll sources, process items, dispatch alerts)
-  ml/            classifier loader, baseline training
+  ml/            classifier loader, training (from labels or CSV)
+  web_dist/      built React console (from ../frontend)
+  web/           classic plain-HTML UI (/classic)
+frontend/        React + Vite + Tailwind source for the console
   models/        SQLAlchemy schema v1 (SRS Section 9.3)
 ```
